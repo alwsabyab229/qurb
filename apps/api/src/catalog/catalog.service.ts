@@ -1,11 +1,12 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { QueryResultRow } from 'pg';
 import { DatabaseService } from '../database/database.service';
 
 @Injectable()
 export class CatalogService {
   constructor(private readonly database: DatabaseService) {}
 
-  private async rows<T>(sql: string, values: unknown[] = []): Promise<T[]> {
+  private async rows<T extends QueryResultRow>(sql: string, values: unknown[] = []): Promise<T[]> {
     if (!this.database.isConfigured()) {
       throw new ServiceUnavailableException('قاعدة البيانات غير مهيأة حالياً');
     }
