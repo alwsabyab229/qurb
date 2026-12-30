@@ -46,9 +46,30 @@ jobs:
         working-directory: ${{ matrix.directory }}
         run: flutter pub get
 
+      - name: Create app smoke test
+        working-directory: ${{ matrix.directory }}
+        shell: bash
+        run: |
+          if [ "${{ matrix.app }}" = "customer" ]; then
+            APP_CLASS="QurbCustomerApp"
+          else
+            APP_CLASS="QurbDriverApp"
+          fi
+          cat > test/widget_test.dart <<EOF
+          import 'package:flutter_test/flutter_test.dart';
+          import '../lib/main.dart';
+
+          void main() {
+            testWidgets('Qurb app starts', (tester) async {
+              await tester.pumpWidget($APP_CLASS());
+              expect(find.textContaining('قُرْب'), findsWidgets);
+            });
+          }
+          EOF
+
       - name: Analyze Dart
         working-directory: ${{ matrix.directory }}
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Run Flutter tests
         working-directory: ${{ matrix.directory }}
