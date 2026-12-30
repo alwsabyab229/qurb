@@ -7,14 +7,15 @@ on:
   workflow_dispatch:
 
 jobs:
-  api:
+  node:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - run: npm install
       - run: npm run api:build
-      - run: npm test --workspace @qurb/api -- --runInBand
+      - run: npm run api:test
+      - run: npm run merchant:build
+      - run: npm run admin:build
