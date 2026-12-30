@@ -54,7 +54,7 @@ export class AuthService {
   async createWhatsAppChallenge(phone: string) {
     this.requireDatabase();
     if (typeof phone !== 'string' || !/^\+967\d{8,9}$/.test(phone)) throw new BadRequestException('أدخل رقم يمني بصيغة دولية مثل +9677XXXXXXXX');
-    const code = String(randomInt(10000000, 99999999));
+    const recent = await this.db.query<{count:string}>(\n      `SELECT count(*)::text AS count FROM whatsapp_phone_challenges WHERE phone_e164=$1 AND created_at>now()-interval '15 minutes'`,\n      [phone],\n    );\n    if (Number(recent[0]?.count ?? 0) >= 3) throw new UnauthorizedException('تجاوزت عدد محاولات التحقق؛ حاول بعد 15 دقيقة');\n    const code = String(randomInt(10000000, 99999999));
     const pollSecret = randomBytes(32).toString('base64url');
     const rows = await this.db.query<{id:string;expires_at:Date}>(
       `INSERT INTO whatsapp_phone_challenges(phone_e164,code_hash,poll_secret_hash,expires_at)
