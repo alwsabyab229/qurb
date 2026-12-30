@@ -1,5 +1,5 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, QueryResultRow } from 'pg';
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
@@ -22,6 +22,12 @@ export class DatabaseService implements OnModuleDestroy {
 
   isConfigured(): boolean {
     return this.pool !== null;
+  }
+
+  async query<T extends QueryResultRow = QueryResultRow>(sql: string, values: unknown[] = []): Promise<T[]> {
+    if (!this.pool) throw new Error('DATABASE_URL is not configured');
+    const result = await this.pool.query<T>(sql, values);
+    return result.rows;
   }
 
   async ping(): Promise<boolean> {
