@@ -6,7 +6,8 @@
     "start": "nest start",
     "start:dev": "nest start --watch",
     "build": "nest build",
-    "test": "jest"
+    "test": "jest",
+    "db:migrate": "node scripts/migrate.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
