@@ -2,14 +2,15 @@
   "name": "qurb",
   "version": "0.1.0",
   "private": true,
-  "workspaces": [
-    "apps/api"
-  ],
-  "engines": {
-    "node": ">=22"
-  },
+  "workspaces": ["apps/api", "apps/merchant-web", "apps/admin-web"],
+  "engines": { "node": ">=22" },
   "scripts": {
     "api:dev": "npm run start:dev --workspace @qurb/api",
-    "api:build": "npm run build --workspace @qurb/api"
+    "api:build": "npm run build --workspace @qurb/api",
+    "api:test": "npm test --workspace @qurb/api -- --runInBand",
+    "merchant:dev": "npm run dev --workspace @qurb/merchant-web",
+    "merchant:build": "npm run build --workspace @qurb/merchant-web",
+    "admin:dev": "npm run dev --workspace @qurb/admin-web",
+    "admin:build": "npm run build --workspace @qurb/admin-web"
   }
 }
