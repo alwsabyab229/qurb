@@ -2,7 +2,7 @@ name: Qurb Android APKs
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - "apps/customer/**"
       - "apps/driver/**"
@@ -78,6 +78,23 @@ jobs:
       - name: Build release APK
         working-directory: ${{ matrix.directory }}
         run: flutter build apk --release
+
+      - name: Report Android OAuth certificate (customer app)
+        if: matrix.app == 'customer'
+        shell: bash
+        run: |
+          APK="${{ matrix.directory }}/build/app/outputs/flutter-apk/app-release.apk"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          APP_ID="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          CERT_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK")"
+          SHA1="$(printf '%s\\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-1 digest: //p' | head -n 1)"
+          {
+            echo "### Google Sign-In test configuration"
+            echo "- Android package: `$APP_ID`"
+            echo "- SHA-1 for this exact APK: `$SHA1`"
+            echo "- This fingerprint belongs to this CI build's signing certificate. It is a temporary test value until a permanent release keystore is configured."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare APK
         run: mkdir -p dist && cp "${{ matrix.directory }}/build/app/outputs/flutter-apk/app-release.apk" "dist/${{ matrix.apk }}"
