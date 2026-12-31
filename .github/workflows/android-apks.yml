@@ -2,7 +2,7 @@ name: Qurb Android APKs
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - "apps/customer/**"
       - "apps/driver/**"
@@ -77,7 +77,30 @@ jobs:
 
       - name: Build release APK
         working-directory: ${{ matrix.directory }}
-        run: flutter build apk --release
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          QURB_API_BASE_URL: ${{ vars.QURB_API_BASE_URL }}
+        run: |
+          flutter build apk --release \
+            --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" \
+            --dart-define=QURB_API_BASE_URL="$QURB_API_BASE_URL"
+
+      - name: Report Android OAuth certificate (customer app)
+        if: matrix.app == 'customer'
+        shell: bash
+        run: |
+          APK="${{ matrix.directory }}/build/app/outputs/flutter-apk/app-release.apk"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          APP_ID="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          CERT_OUTPUT="$("$APKSIGNER" verify --print-certs "$APK")"
+          SHA1="$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/.*certificate SHA-1 digest: //p' | head -n 1)"
+          {
+            echo "### Google Sign-In test configuration"
+            printf '%s\n' "- Android package: $APP_ID"
+            printf '%s\n' "- SHA-1 for this exact APK: $SHA1"
+            echo "- This fingerprint belongs to this CI build's signing certificate. It is a temporary test value until a permanent release keystore is configured."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare APK
         run: mkdir -p dist && cp "${{ matrix.directory }}/build/app/outputs/flutter-apk/app-release.apk" "dist/${{ matrix.apk }}"
@@ -89,7 +112,6 @@ jobs:
           path: dist/${{ matrix.apk }}
           if-no-files-found: error
           retention-days: 90
-
 
   release:
     name: Publish APK downloads
