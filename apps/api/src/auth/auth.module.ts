@@ -10,10 +10,13 @@ import { WhatsAppWebhookController } from './whatsapp-webhook.controller';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_ACCESS_SECRET'),
-        signOptions: { expiresIn: '1h' },
-      }),
+      useFactory: (config: ConfigService) => {
+        const secret = config.get<string>('JWT_ACCESS_SECRET');
+        if (!secret || Buffer.byteLength(secret, 'utf8') < 32) {
+          throw new Error('JWT_ACCESS_SECRET must be configured with at least 32 random bytes');
+        }
+        return { secret, signOptions: { expiresIn: '1h' } };
+      },
     }),
   ],
   controllers: [AuthController, WhatsAppWebhookController],
