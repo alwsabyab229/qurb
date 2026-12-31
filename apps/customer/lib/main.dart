@@ -1,5 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
 
 void main() => runApp(const QurbCustomerApp());
 
@@ -90,35 +95,111 @@ class CustomerLoginPage extends StatefulWidget {
   @override
   State<CustomerLoginPage> createState() => _CustomerLoginPageState();
 }
+
 class _CustomerLoginPageState extends State<CustomerLoginPage> {
-  final phone = TextEditingController();
-  final otp = TextEditingController();
-  bool codeRequested = false;
+  static const _webClientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+  static const _apiBaseUrl = String.fromEnvironment('QURB_API_BASE_URL');
+  static const _storage = FlutterSecureStorage();
+
+  late final GoogleSignIn _google = GoogleSignIn(
+    serverClientId: _webClientId.isEmpty ? null : _webClientId,
+    scopes: const ['email'],
+  );
+
+  bool _loading = false;
+  String? _error;
+  String? _signedInEmail;
+  final _http = http.Client();
+
   @override
-  void dispose() { phone.dispose(); otp.dispose(); super.dispose(); }
+  void dispose() {
+    _http.close();
+    super.dispose();
+  }
+
+  Future<void> _signInWithGoogle() async {
+    if (_webClientId.isEmpty) {
+      setState(() => _error = 'إعداد Google Client ID غير مكتمل في نسخة التطبيق.');
+      return;
+    }
+    if (_apiBaseUrl.isEmpty) {
+      setState(() => _error = 'خادم قُرْب غير منشور بعد؛ تعذر إكمال تسجيل الدخول.');
+      return;
+    }
+    setState(() { _loading = true; _error = null; });
+    try {
+      final account = await _google.signIn();
+      if (account == null) return;
+      final googleAuth = await account.authentication;
+      final idToken = googleAuth.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw Exception('لم يُرجع Google رمز هوية. تحقق من إعداد Web Client ID وSHA-1.');
+      }
+      final base = _apiBaseUrl.replaceFirst(RegExp(r'/+$'), '');
+      final response = await _http.post(
+        Uri.parse('$base/api/v1/auth/google'),
+        headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+        body: jsonEncode({'idToken': idToken}),
+      ).timeout(const Duration(seconds: 25));
+      final payload = jsonDecode(response.body);
+      if (response.statusCode != 200 || payload is! Map<String, dynamic> ||
+          payload['accessToken'] is! String) {
+        throw Exception('رفض الخادم تسجيل الدخول (HTTP ${response.statusCode}).');
+      }
+      await _storage.write(key: 'qurb_access_token', value: payload['accessToken'] as String);
+      if (!mounted) return;
+      setState(() => _signedInEmail = account.email);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _signOut() async {
+    await _google.signOut();
+    await _storage.delete(key: 'qurb_access_token');
+    if (mounted) setState(() => _signedInEmail = null);
+  }
+
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(22), children: [
-    const SizedBox(height: 28),
-    const Icon(Icons.account_circle_outlined, size: 76, color: Color(0xFF087F75)),
-    const SizedBox(height: 12),
-    const Text('مرحباً بك في قُرْب', textAlign: TextAlign.center, style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
-    const SizedBox(height: 8),
-    const Text('سجّل دخولك برقم هاتفك للمتابعة', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
-    const SizedBox(height: 28),
-    TextField(controller: phone, keyboardType: TextInputType.phone, textDirection: TextDirection.ltr,
-      decoration: const InputDecoration(labelText: 'رقم الهاتف', hintText: '+9677XXXXXXXX', prefixIcon: Icon(Icons.phone), border: OutlineInputBorder())),
-    if (codeRequested) ...[
-      const SizedBox(height: 14),
-      TextField(controller: otp, keyboardType: TextInputType.number, textDirection: TextDirection.ltr, maxLength: 6,
-        decoration: const InputDecoration(labelText: 'رمز التحقق', hintText: 'أدخل الرمز المكوّن من 6 أرقام', prefixIcon: Icon(Icons.lock_outline), border: OutlineInputBorder())),
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(22),
+    children: [
+      const SizedBox(height: 28),
+      const Icon(Icons.account_circle_outlined, size: 76, color: Color(0xFF087F75)),
+      const SizedBox(height: 12),
+      const Text('مرحباً بك في قُرْب', textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      const Text('سجّل الدخول بحساب Google. رقم الهاتف اختياري وسنطلبه عند أول طلب.',
+        textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
+      const SizedBox(height: 28),
+      if (_signedInEmail != null) ...[
+        const Icon(Icons.verified_user, color: Color(0xFF087F75), size: 36),
+        Text('تم تسجيل الدخول', textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium),
+        Text(_signedInEmail!, textAlign: TextAlign.center),
+        const SizedBox(height: 18),
+        OutlinedButton(onPressed: _signOut, child: const Text('تسجيل الخروج')),
+      ] else
+        FilledButton.icon(
+          onPressed: _loading ? null : _signInWithGoogle,
+          icon: _loading
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.login),
+          label: Text(_loading ? 'جارٍ تسجيل الدخول…' : 'المتابعة باستخدام Google'),
+        ),
+      if (_error != null) ...[
+        const SizedBox(height: 16),
+        Text(_error!, textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.red, fontSize: 13)),
+      ],
+      const SizedBox(height: 20),
+      const Text('لا نطلب رقم الهاتف عند إنشاء الحساب. يلزم إضافته لاحقاً لإتمام طلب التوصيل.',
+        textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54)),
     ],
-    const SizedBox(height: 18),
-    FilledButton.icon(onPressed: () => setState(() => codeRequested = true),
-      icon: Icon(codeRequested ? Icons.verified_user_outlined : Icons.sms_outlined),
-      label: Text(codeRequested ? 'تحقق وتسجيل الدخول' : 'إرسال رمز التحقق')),
-    const SizedBox(height: 14),
-    const Text('تسجيل الدخول برقم الهاتف ورمز لمرة واحدة. لن يتم إنشاء حساب أو تسجيل دخول فعلي حتى يتم ربط خدمة التحقق الآمنة بالخادم.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54)),
-  ]);
+  );
 }
 
 class _CategoryChip extends StatelessWidget {
